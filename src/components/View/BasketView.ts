@@ -23,11 +23,7 @@ export class BasketView extends Component<HTMLElement> {
   }
 
   renderBasket(items: HTMLElement[], total: number): HTMLElement {
-    if (items.length === 0) {
-      this.list.textContent = "Корзина пуста";
-    } else {
-      this.list.replaceChildren(...items);
-    }
+    this.list.replaceChildren(...items);
 
     this.total.textContent = `${total} синапсов`;
     this.checkoutButton.disabled = items.length === 0;
