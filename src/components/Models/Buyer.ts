@@ -1,6 +1,10 @@
 import type { IBuyer, TErrors } from "../../types";
+import type { IEvents } from "../base/Events";
 
 export class Buyer {
+
+  constructor(private readonly events: IEvents) {}
+
   private data: IBuyer = {
     payment: null,
     email: "",
@@ -10,6 +14,7 @@ export class Buyer {
 
   setData(data: Partial<IBuyer>): void {
     this.data = { ...this.data, ...data };
+    this.events.emit("buyer: changed");
   }
 
   getData(): IBuyer {
@@ -23,6 +28,7 @@ export class Buyer {
       phone: "",
       address: "",
     };
+    this.events.emit("buyer: changed");
   }
 
   validate(): TErrors {
