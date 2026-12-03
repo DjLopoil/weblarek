@@ -1,53 +1,50 @@
 import "./scss/styles.scss";
 import { Api } from "./components/base/Api";
 import { ShopApi } from "./components/Communication/ShopApi";
-import { Basket } from "./components/Models/Basket";
-import { Buyer } from "./components/Models/Buyer";
 import { Products } from "./components/Models/Products";
 import { API_URL } from "./utils/constants";
-import { apiProducts } from "./utils/data";
+import { EventEmitter } from "./components/base/Events";
+import { CatalogCard } from "./components/View/CatalogCard";
+import { Page } from "./components/View/Page";
 
 const api = new Api(API_URL);
 const shopApi = new ShopApi(api);
-const products = new Products();
+const events = new EventEmitter();
+const products = new Products(events);
+const page = new Page(document.body, events);
 
-products.setItems(apiProducts.items);
-console.log("Тест каталога:", products.getItems());
+const cardTemplate =
+  document.querySelector<HTMLTemplateElement>("#card-catalog");
 
-const firstProduct = apiProducts.items[0];
-const secondProduct = apiProducts.items[1];
-products.setSelectedProduct(firstProduct);
-console.log("Товар для просмотра:", products.getSelectedProduct());
-console.log("Поиск товара по id:", products.getItem(firstProduct.id));
+if (!cardTemplate) {
+  throw new Error("Не найден шаблон карточки каталога");
+}
 
-const basket = new Basket();
-basket.addItem(firstProduct);
-basket.addItem(secondProduct);
-basket.addItem(apiProducts.items[2]);
-console.log("Товары в корзине:", basket.getItems());
-console.log("Количество товаров:", basket.getCount());
-console.log("Стоимость корзины:", basket.getTotal());
-console.log("Товар есть в корзине:", basket.hasItem(firstProduct.id));
-basket.removeItem(firstProduct.id);
-console.log("Корзина после удаления:", basket.getItems());
-basket.clear();
-console.log("Корзина после очистки:", basket.getItems());
+events.on("catalog:changed", () => {
+  const templateCard = cardTemplate.content.firstElementChild;
 
-const buyer = new Buyer();
-console.log("Ошибки пустых данных покупателя:", buyer.validate());
-buyer.setData({ payment: "card", address: "Москва" });
-console.log("Ошибки после заполнения оплаты и адреса:", buyer.validate());
-buyer.setData({ email: "buyer@example.com", phone: "+70000000000" });
-console.log("Данные покупателя:", buyer.getData());
-console.log("Ошибки заполненных данных:", buyer.validate());
-buyer.clear();
-console.log("Данные покупателя после очистки:", buyer.getData());
+  if (!templateCard) {
+    throw new Error("Шаблон карточки каталога пуст");
+  }
+
+  const cards = products.getItems().map((product) => {
+    const element = templateCard.cloneNode(true);
+
+    if (!(element instanceof HTMLElement)) {
+      throw new Error("Не удалось создать карточку товара");
+    }
+
+    const card = new CatalogCard(element, events);
+    return card.renderProduct(product);
+  });
+
+  page.renderCatalog(cards);
+});
 
 shopApi
   .getProductList()
   .then((response) => {
     products.setItems(response.items);
-    console.log("Каталог с сервера:", products.getItems());
   })
   .catch((error: unknown) => {
     console.error("Не удалось получить каталог товаров:", error);
