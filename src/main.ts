@@ -11,6 +11,9 @@ import { Modal } from "./components/View/Modal";
 import { PreviewCard } from "./components/View/PreviewCard";
 import { BasketCard } from "./components/View/BasketCard";
 import { BasketView } from "./components/View/BasketView";
+import { Buyer } from "./components/Models/Buyer";
+import { OrderForm } from "./components/View/OrderForm";
+import { ContactsForm } from "./components/View/ContactsForm";
 
 const api = new Api(API_URL);
 const shopApi = new ShopApi(api);
@@ -18,6 +21,7 @@ const events = new EventEmitter();
 const products = new Products(events);
 const page = new Page(document.body, events);
 const basket = new Basket(events);
+const buyer = new Buyer(events);
 page.setBasketCounter(basket.getCount());
 
 const modalElement = document.querySelector<HTMLElement>("#modal-container");
@@ -46,10 +50,37 @@ if (!basketCardTemplate) {
   throw new Error("Не найден шаблон карточки корзины");
 }
 
+const orderTemplate = document.querySelector<HTMLTemplateElement>("#order");
+const contactsTemplate =
+  document.querySelector<HTMLTemplateElement>("#contacts");
+
+if (!orderTemplate) {
+  throw new Error("Не найден шаблон формы заказа");
+}
+
+if (!contactsTemplate) {
+  throw new Error("Не найден шаблон формы контактов");
+}
+
 const basketTemplateContent = basketTemplate.content;
 const basketCardTemplateContent = basketCardTemplate.content;
+const orderTemplateContent = orderTemplate.content;
+const contactsTemplateContent = contactsTemplate.content;
 
 let basketIsOpen = false;
+let activeOrderStep: "order" | "contacts" | null = null;
+let orderForm: OrderForm | null = null;
+let contactsForm: ContactsForm | null = null;
+
+function cloneForm(template: DocumentFragment): HTMLFormElement {
+  const element = template.firstElementChild?.cloneNode(true);
+
+  if (!(element instanceof HTMLFormElement)) {
+    throw new Error("Не удалось создать форму оформления");
+  }
+
+  return element;
+}
 
 function renderBasket(): HTMLElement {
   const basketElement = basketTemplateContent.firstElementChild;
@@ -78,6 +109,37 @@ function renderBasket(): HTMLElement {
 
   const view = new BasketView(basketContainer, events);
   return view.renderBasket(cards, basket.getTotal());
+}
+
+function getOrderErrors(): string[] {
+  const errors = buyer.validate();
+
+  return [errors.payment, errors.address].filter(
+    (message): message is string => message !== undefined,
+  );
+}
+
+function getContactsErrors(): string[] {
+  const errors = buyer.validate();
+
+  return [errors.email, errors.phone].filter(
+    (message): message is string => message !== undefined,
+  );
+}
+
+function updateBuyerForms(): void {
+  if (activeOrderStep === "order" && orderForm) {
+    const data = buyer.getData();
+    const errors = getOrderErrors();
+
+    orderForm.setPayment(data.payment);
+    orderForm.setState(errors.length === 0, errors.join(". "));
+  }
+
+  if (activeOrderStep === "contacts" && contactsForm) {
+    const errors = getContactsErrors();
+    contactsForm.setState(errors.length === 0, errors.join(". "));
+  }
 }
 
 const cardTemplate =
@@ -144,6 +206,7 @@ events.on<{ id: string }>("basket:item-remove", ({ id }) => {
 
 events.on("modal:close", () => {
   basketIsOpen = false;
+  activeOrderStep = null;
   modal.close();
 });
 
@@ -158,6 +221,58 @@ events.on("basket:changed", () => {
   if (basketIsOpen) {
     modal.open(renderBasket());
   }
+});
+
+events.on<{ field: string; value: string }>(
+  "order:field-change",
+  ({ field, value }) => {
+    if (field === "payment") {
+      if (value !== "card" && value !== "cash") {
+        throw new Error("Неизвестный способ оплаты");
+      }
+
+      buyer.setData({ payment: value });
+    } else if (field === "address") {
+      buyer.setData({ address: value });
+    } else if (field === "email") {
+      buyer.setData({ email: value });
+    } else if (field === "phone") {
+      buyer.setData({ phone: value });
+    } else {
+      throw new Error(`Неизвестное поле формы: ${field}`);
+    }
+  },
+);
+
+events.on("buyer:changed", updateBuyerForms);
+
+events.on("order:start", () => {
+  orderForm = new OrderForm(cloneForm(orderTemplateContent), events);
+  activeOrderStep = "order";
+
+  const data = buyer.getData();
+  const errors = getOrderErrors();
+
+  orderForm.setAddress(data.address);
+  orderForm.setPayment(data.payment);
+  orderForm.setState(errors.length === 0, errors.join(". "));
+
+  basketIsOpen = false;
+  modal.open(orderForm.render());
+});
+
+events.on("order:contacts", () => {
+  contactsForm = new ContactsForm(cloneForm(contactsTemplateContent), events);
+  activeOrderStep = "contacts";
+
+  const data = buyer.getData();
+  const errors = getContactsErrors();
+
+  contactsForm.setEmail(data.email);
+  contactsForm.setPhone(data.phone);
+  contactsForm.setState(errors.length === 0, errors.join(". "));
+
+  modal.open(contactsForm.render());
 });
 
 events.on("catalog:changed", () => {
