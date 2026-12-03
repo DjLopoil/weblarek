@@ -5,8 +5,13 @@
 Структура проекта:
 
 - `src/` — исходные файлы проекта.
-- `src/components/` — классы моделей, коммуникационного слоя и базовые компоненты.
+- `src/components/Models/` — модели каталога, корзины и покупателя.
+- `src/components/Communication/` — клиент API магазина.
 - `src/components/base/` — базовые классы и инструменты.
+- `src/components/View/` — компоненты представления.
+- `src/types/` — типы и интерфейсы данных приложения.
+- `src/utils/` — константы и вспомогательные функции.
+- `src/common.blocks/` и `src/scss/` — стили блоков и общие SCSS-настройки.
 
 Важные файлы:
 
@@ -120,13 +125,16 @@ yarn build
 
 - `ApiPostMethods` — допустимые методы отправки данных: `POST`, `PUT` и `DELETE`.
 - `IApi` — интерфейс клиента API с обобщёнными методами `get` и `post`.
+- `IEvents` — интерфейс брокера событий: `on<T>(event: string | RegExp, callback: (data: T) => void): void`, `emit<T>(event: string, data?: T): void` и `trigger<T>(event: string, context?: Partial<T>): (data: T) => void`. Конкретный `EventEmitter` также предоставляет методы `off`, `onAll` и `offAll`.
 - `TPayment` — допустимые способы оплаты: `card` и `cash`.
-- `IProduct` — данные одного товара.
-- `IBuyer` — контактные данные покупателя и способ оплаты; `payment` имеет тип `TPayment | null`, где `null` означает, что способ оплаты ещё не выбран.
-- `TErrors` — объект ошибок валидации с необязательными свойствами, соответствующими полям `IBuyer`; значения свойств — текстовые сообщения.
-- `IOrder` — данные покупателя, массив id товаров и общая сумма заказа для отправки на сервер.
-- `IProductListResponse` — ответ сервера со списком товаров и их количеством.
-- `IOrderResponse` — ответ сервера с id заказа и итоговой суммой.
+- `IProduct` — товар с полями `id: string`, `description: string`, `image: string`, `title: string`, `category: string` и `price: number | null`. `null` означает, что товар недоступен для покупки.
+- `IBuyer` — данные покупателя: `payment: TPayment | null`, `email: string`, `phone: string` и `address: string`. `null` означает, что способ оплаты ещё не выбран.
+- `TErrors` — частичный объект ошибок `Partial<Record<keyof IBuyer, string>>`; каждое свойство соответствует полю покупателя, а значение содержит сообщение об ошибке.
+- `IOrder` — данные заказа; расширяет `IBuyer` полями `items: string[]` (id товаров) и `total: number` (общая стоимость).
+- `IProductListResponse` — ответ сервера с `total: number` (количество товаров) и `items: IProduct[]` (каталог).
+- `IOrderResponse` — ответ сервера с `id: string` (идентификатор заказа) и `total: number` (итоговая сумма).
+
+`ApiPostMethods` — инфраструктурный тип базового API-клиента, объявленный в `src/components/base/Api.ts`. Предметные типы и интерфейсы приложения находятся в `src/types/index.ts`.
 
 ## Модели данных
 
@@ -136,19 +144,20 @@ yarn build
 
 **Конструктор**
 
-- Не принимает параметров.
+- `constructor(events: IEvents)` — принимает брокер событий, через который модель сообщает об изменениях.
 
 **Поля**
 
-- `items: IProduct[]` — массив товаров каталога.
-- `selectedProduct: IProduct | null` — выбранный товар или `null`, если товар не выбран.
+- `items: IProduct[]` — закрытый массив товаров каталога.
+- `selectedProduct: IProduct | null` — закрытый выбранный товар или `null`, если товар не выбран.
+- `events: IEvents` — закрытая ссылка на брокер событий.
 
 **Методы**
 
-- `setItems(items: IProduct[]): void` — сохраняет массив товаров.
+- `setItems(items: IProduct[]): void` — сохраняет массив товаров и генерирует `catalog:changed`.
 - `getItems(): IProduct[]` — возвращает каталог.
 - `getItem(id: string): IProduct | undefined` — ищет и возвращает товар по id. Если товар не найден, возвращает `undefined`.
-- `setSelectedProduct(product: IProduct): void` — сохраняет товар для просмотра.
+- `setSelectedProduct(product: IProduct): void` — сохраняет товар для просмотра и генерирует `product:selected`.
 - `getSelectedProduct(): IProduct | null` — возвращает выбранный товар или `null`.
 
 ### Класс `Basket`
@@ -157,18 +166,19 @@ yarn build
 
 **Конструктор**
 
-- Не принимает параметров.
+- `constructor(events: IEvents)` — принимает брокер событий.
 
 **Поле**
 
-- `items: IProduct[]` — массив товаров в корзине.
+- `items: IProduct[]` — закрытый массив товаров в корзине.
+- `events: IEvents` — закрытая ссылка на брокер событий.
 
 **Методы**
 
 - `getItems(): IProduct[]` — возвращает товары в корзине.
-- `addItem(item: IProduct): void` — добавляет переданный товар в корзину. Проверку наличия товара выполняет презентер.
-- `removeItem(id: string): void` — удаляет товар по id.
-- `clear(): void` — очищает корзину.
+- `addItem(item: IProduct): void` — добавляет товар и генерирует `basket:changed`. Проверку наличия товара выполняет презентер.
+- `removeItem(id: string): void` — удаляет товар по id и генерирует `basket:changed`.
+- `clear(): void` — очищает корзину и генерирует `basket:changed`.
 - `getTotal(): number` — возвращает общую стоимость товаров; товар с `price: null` учитывается как 0.
 - `getCount(): number` — возвращает количество товаров.
 - `hasItem(id: string): boolean` — проверяет, есть ли товар с указанным id в корзине.
@@ -179,18 +189,19 @@ yarn build
 
 **Конструктор**
 
-- Не принимает параметров.
+- `constructor(events: IEvents)` — принимает брокер событий.
 
 **Поле**
 
-- `data: IBuyer` — полный объект данных покупателя. По умолчанию `payment` равен `null`, остальные поля — пустые строки. Отдельные значения можно обновлять постепенно.
+- `data: IBuyer` — закрытый объект данных покупателя. По умолчанию `payment` равен `null`, остальные поля — пустые строки. Отдельные значения можно обновлять постепенно.
+- `events: IEvents` — закрытая ссылка на брокер событий.
 
 **Методы**
 
-- `setData(data: Partial<IBuyer>): void` — добавляет или обновляет переданные данные, сохраняя остальные ранее заполненные поля.
+- `setData(data: Partial<IBuyer>): void` — добавляет или обновляет переданные данные, сохраняет остальные ранее заполненные поля и генерирует `buyer:changed`.
 - `getData(): IBuyer` — возвращает текущий объект данных покупателя.
-- `clear(): void` — сбрасывает данные покупателя к начальным значениям: `payment: null`, остальные поля — пустые строки.
-- `validate(): TErrors` — проверяет все поля покупателя; строковые поля предварительно очищаются от пробелов с помощью `trim()`. Возвращает объект с сообщениями об ошибках или пустой объект, если ошибок нет.
+- `clear(): void` — сбрасывает данные покупателя к начальным значениям и генерирует `buyer:changed`.
+- `validate(): TErrors` — проверяет все поля покупателя; при проверке строк использует `trim()`, не изменяя сохранённые значения. Возвращает объект с сообщениями об ошибках или пустой объект, если ошибок нет.
 
 ## Слой коммуникации
 
@@ -213,7 +224,7 @@ yarn build
 
 ## Слой представления
 
-Слой представления отображает данные, найденные в DOM-элементах при создании компонента, и сообщает о действиях пользователя через брокер событий. Представления не хранят данные моделей и не изменяют разметку на основании собственных решений.
+Слой представления сохраняет используемые DOM-элементы при создании компонента, отображает переданные данные и сообщает о действиях пользователя через брокер событий. Представления не хранят данные моделей и не принимают решений бизнес-логики.
 
 ### Базовые компоненты
 
@@ -221,11 +232,21 @@ yarn build
 
 Отвечает за главный элемент страницы и счётчик товаров в корзине.
 
+**Конструктор**
+
+- `constructor(container: HTMLElement, events: IEvents)` — принимает корневой элемент страницы и брокер событий.
+
 **Поле**
 
-- `catalog: HTMLElement` — контейнер списка товаров.
-- `basketCounter: HTMLElement` — счётчик количества товаров в корзине.
-- `basketButton: HTMLButtonElement` — кнопка открытия корзины.
+- `catalog: HTMLElement` — защищённый контейнер списка товаров.
+- `basketCounter: HTMLElement` — защищённый счётчик количества товаров в корзине.
+- `basketButton: HTMLButtonElement` — защищённая кнопка открытия корзины.
+- `events: IEvents` — защищённая ссылка на брокер событий.
+
+**Методы**
+
+- `renderCatalog(cards: HTMLElement[]): void` — отображает готовые карточки товаров.
+- `setBasketCounter(count: number): void` — устанавливает число товаров в счётчике.
 
 **События**
 
@@ -233,13 +254,23 @@ yarn build
 
 #### Класс `Modal`
 
-Отвечает только за оболочку модального окна. Разметка содержимого передаётся из отдельных компонентов представления.
+Отвечает за оболочку модального окна. Разметка содержимого передаётся из отдельных компонентов представления; при открытой модалке прокрутка страницы блокируется.
+
+**Конструктор**
+
+- `constructor(container: HTMLElement, events: IEvents)` — принимает корневой элемент модального окна и брокер событий.
 
 **Поле**
 
-- `modal: HTMLElement` — корневой элемент модального окна.
-- `content: HTMLElement` — контейнер содержимого модального окна.
-- `closeButton: HTMLButtonElement` — кнопка закрытия.
+- `modal: HTMLElement` — защищённый корневой элемент модального окна.
+- `content: HTMLElement` — защищённый контейнер содержимого.
+- `closeButton: HTMLButtonElement` — защищённая кнопка закрытия.
+- `events: IEvents` — защищённая ссылка на брокер событий.
+
+**Методы**
+
+- `open(content: HTMLElement): void` — устанавливает содержимое и показывает модальное окно.
+- `close(): void` — скрывает окно и очищает его содержимое.
 
 **События**
 
@@ -249,24 +280,45 @@ yarn build
 
 Три варианта карточки наследуются от общего родителя `Card`.
 
-#### Класс `Card`
+#### Абстрактный класс `Card`
 
 Содержит общую разметку названия, изображения, цены и категории товара.
 
+**Конструктор**
+
+- `constructor(container: HTMLElement)` — принимает корневой элемент карточки.
+
 **Поле**
 
-- `title: HTMLElement` — название товара.
-- `category: HTMLElement` — категория товара.
-- `image: HTMLImageElement` — изображение товара.
-- `price: HTMLElement` — цена товара.
+- `titleElement: HTMLElement` — защищённый элемент названия товара.
+- `categoryElement: HTMLElement | null` — защищённый элемент категории; отсутствует у компактной карточки корзины.
+- `imageElement: HTMLImageElement | null` — защищённый элемент изображения; отсутствует у компактной карточки корзины.
+- `priceElement: HTMLElement` — защищённый элемент цены.
+
+**Методы**
+
+- `setCardData(product: IProduct): void` — защищённый метод, отображающий название, категорию, изображение и цену товара.
+- Наследует `render(data?: Partial<IProduct>): HTMLElement` от `Component`.
 
 #### Класс `CatalogCard`
 
 Расширяет `Card` карточкой товара для главного каталога.
 
+**Конструктор**
+
+- `constructor(container: HTMLElement, events: IEvents)` — принимает корневой элемент карточки и брокер событий.
+
+**Поле**
+
+- `events: IEvents` — закрытая ссылка на брокер событий.
+
+**Методы**
+
+- `renderProduct(product: IProduct): HTMLElement` — отображает данные товара и возвращает готовую карточку.
+
 **События**
 
-- `card:select` — генерируется при выборе карточки каталога и передаёт идентификатор товара.
+- `card:select` с данными `{ id: string }` — генерируется при выборе карточки каталога.
 
 #### Класс `PreviewCard`
 
@@ -274,13 +326,22 @@ yarn build
 
 **Поле**
 
-- `description: HTMLElement` — описание товара.
-- `actionButton: HTMLButtonElement` — кнопка добавления или удаления товара.
+- `descriptionElement: HTMLElement` — защищённый элемент описания товара.
+- `actionButton: HTMLButtonElement` — защищённая кнопка добавления или удаления товара.
+- `events: IEvents` — закрытая ссылка на брокер событий.
+
+**Конструктор**
+
+- `constructor(container: HTMLElement, events: IEvents)` — принимает корневой элемент карточки и брокер событий.
+
+**Методы**
+
+- `renderProduct(product: IProduct, inBasket: boolean): HTMLElement` — отображает товар, его доступность и действие кнопки.
 
 **События**
 
-- `basket:item-add` — генерируется при добавлении товара в корзину.
-- `basket:item-remove` — генерируется при удалении товара из корзины.
+- `basket:item-add` с данными `{ id: string }` — генерируется при добавлении товара в корзину.
+- `basket:item-remove` с данными `{ id: string }` — генерируется при удалении товара из корзины.
 
 #### Класс `BasketCard`
 
@@ -288,12 +349,21 @@ yarn build
 
 **Поле**
 
-- `index: HTMLElement` — порядковый номер товара.
-- `deleteButton: HTMLButtonElement` — кнопка удаления товара.
+- `indexElement: HTMLElement` — защищённый элемент порядкового номера товара.
+- `deleteButton: HTMLButtonElement` — защищённая кнопка удаления товара.
+- `events: IEvents` — закрытая ссылка на брокер событий.
+
+**Конструктор**
+
+- `constructor(container: HTMLElement, events: IEvents)` — принимает корневой элемент строки корзины и брокер событий.
+
+**Методы**
+
+- `renderProduct(product: IProduct, index: number): HTMLElement` — отображает товар и порядковый номер.
 
 **События**
 
-- `basket:item-remove` — генерируется при удалении товара из корзины.
+- `basket:item-remove` с данными `{ id: string }` — генерируется при удалении товара из корзины.
 
 ### Корзина
 
@@ -301,11 +371,20 @@ yarn build
 
 Отображает список товаров корзины, общую стоимость и состояние кнопки оформления.
 
+**Конструктор**
+
+- `constructor(container: HTMLElement, events: IEvents)` — принимает корневой элемент корзины и брокер событий.
+
 **Поле**
 
-- `list: HTMLElement` — контейнер строк товаров.
-- `total: HTMLElement` — общая стоимость корзины.
-- `checkoutButton: HTMLButtonElement` — кнопка оформления заказа.
+- `list: HTMLElement` — защищённый контейнер строк товаров.
+- `total: HTMLElement` — защищённый элемент общей стоимости.
+- `checkoutButton: HTMLButtonElement` — защищённая кнопка оформления заказа.
+- `events: IEvents` — закрытая ссылка на брокер событий.
+
+**Методы**
+
+- `renderBasket(items: HTMLElement[], total: number): HTMLElement` — отображает строки и сумму, отключает оформление для пустой корзины.
 
 **События**
 
@@ -318,23 +397,43 @@ yarn build
 
 #### Класс `Form`
 
-Содержит общую функциональность формы: значение валидности, текст ошибок и блокировку кнопки отправки.
+Содержит общую обработку ввода и отправки формы, отображение ошибки и управление доступностью кнопки отправки.
+
+**Конструктор**
+
+- `constructor(container: HTMLFormElement, events: IEvents, submitEvent: string)` — принимает форму, брокер событий и имя события отправки.
 
 **Поле**
 
-- `form: HTMLFormElement` — корневой элемент формы.
-- `submitButton: HTMLButtonElement` — кнопка отправки.
-- `errors: HTMLElement` — контейнер сообщений об ошибках.
+- `form: HTMLFormElement` — защищённый корневой элемент формы.
+- `submitButton: HTMLButtonElement` — защищённая кнопка отправки.
+- `errors: HTMLElement` — защищённый контейнер сообщений об ошибках.
+- `events: IEvents` — защищённая ссылка на брокер событий.
+- `submitEvent: string` — закрытое имя события отправки.
+
+**Методы**
+
+- `setState(isValid: boolean, errorMessage: string): void` — управляет доступностью кнопки отправки и отображением ошибки.
+- Наследует `render(data?: Partial<HTMLElement>): HTMLElement` от `Component`.
 
 #### Класс `OrderForm`
 
 Расширяет `Form` первой формой оформления заказа.
 
+**Конструктор**
+
+- `constructor(container: HTMLFormElement, events: IEvents)` — принимает DOM-элемент первой формы и брокер событий.
+
 **Поле**
 
-- `cardButton: HTMLButtonElement` — выбор оплаты картой.
-- `cashButton: HTMLButtonElement` — выбор оплаты при получении.
-- `addressInput: HTMLInputElement` — поле адреса доставки.
+- `cardButton: HTMLButtonElement` — защищённая кнопка оплаты картой.
+- `cashButton: HTMLButtonElement` — защищённая кнопка оплаты при получении.
+- `addressInput: HTMLInputElement` — защищённое поле адреса доставки.
+
+**Методы**
+
+- `setPayment(payment: TPayment | null): void` — отображает выбранный способ оплаты.
+- `setAddress(address: string): void` — устанавливает адрес доставки в поле.
 
 **События**
 
@@ -345,10 +444,19 @@ yarn build
 
 Расширяет `Form` второй формой оформления заказа.
 
+**Конструктор**
+
+- `constructor(container: HTMLFormElement, events: IEvents)` — принимает DOM-элемент формы контактов и брокер событий.
+
 **Поле**
 
-- `emailInput: HTMLInputElement` — поле электронной почты.
-- `phoneInput: HTMLInputElement` — поле телефона.
+- `emailInput: HTMLInputElement` — защищённое поле электронной почты.
+- `phoneInput: HTMLInputElement` — защищённое поле телефона.
+
+**Методы**
+
+- `setEmail(email: string): void` — устанавливает адрес электронной почты.
+- `setPhone(phone: string): void` — устанавливает номер телефона.
 
 **События**
 
@@ -359,10 +467,19 @@ yarn build
 
 Отображает окно успешного оформления заказа и итоговую сумму списания.
 
+**Конструктор**
+
+- `constructor(container: HTMLElement, events: IEvents)` — принимает корневой элемент сообщения и брокер событий.
+
 **Поле**
 
-- `description: HTMLElement` — текст с итоговой суммой.
-- `closeButton: HTMLButtonElement` — кнопка возврата к каталогу.
+- `description: HTMLElement` — защищённый текст с итоговой суммой.
+- `closeButton: HTMLButtonElement` — защищённая кнопка возврата к каталогу.
+- `events: IEvents` — закрытая ссылка на брокер событий.
+
+**Методы**
+
+- `renderSuccess(total: number): HTMLElement` — отображает сумму заказа и возвращает готовое сообщение.
 
 **События**
 
