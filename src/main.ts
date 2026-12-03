@@ -14,6 +14,8 @@ import { BasketView } from "./components/View/BasketView";
 import { Buyer } from "./components/Models/Buyer";
 import { OrderForm } from "./components/View/OrderForm";
 import { ContactsForm } from "./components/View/ContactsForm";
+import { Success } from "./components/View/Success";
+import type { IOrder } from "./types";
 
 const api = new Api(API_URL);
 const shopApi = new ShopApi(api);
@@ -53,6 +55,7 @@ if (!basketCardTemplate) {
 const orderTemplate = document.querySelector<HTMLTemplateElement>("#order");
 const contactsTemplate =
   document.querySelector<HTMLTemplateElement>("#contacts");
+const successTemplate = document.querySelector<HTMLTemplateElement>("#success");
 
 if (!orderTemplate) {
   throw new Error("Не найден шаблон формы заказа");
@@ -62,10 +65,15 @@ if (!contactsTemplate) {
   throw new Error("Не найден шаблон формы контактов");
 }
 
+if (!successTemplate) {
+  throw new Error("Не найден шаблон успешного заказа");
+}
+
 const basketTemplateContent = basketTemplate.content;
 const basketCardTemplateContent = basketCardTemplate.content;
 const orderTemplateContent = orderTemplate.content;
 const contactsTemplateContent = contactsTemplate.content;
+const successTemplateContent = successTemplate.content;
 
 let basketIsOpen = false;
 let activeOrderStep: "order" | "contacts" | null = null;
@@ -273,6 +281,73 @@ events.on("order:contacts", () => {
   contactsForm.setState(errors.length === 0, errors.join(". "));
 
   modal.open(contactsForm.render());
+});
+
+events.on("order:submit", () => {
+  if (!contactsForm) {
+    throw new Error("Форма контактов не создана");
+  }
+
+  const validationErrors = Object.values(buyer.validate()).filter(
+    (message): message is string => message !== undefined,
+  );
+
+  if (validationErrors.length > 0) {
+    contactsForm.setState(false, validationErrors.join(". "));
+    return;
+  }
+
+  const buyerData = buyer.getData();
+  const order: IOrder = {
+    ...buyerData,
+    items: basket.getItems().map((item) => item.id),
+    total: basket.getTotal(),
+  };
+
+  contactsForm.setState(false, "");
+
+  shopApi.createOrder(order).then(
+    (response) => {
+      basketIsOpen = false;
+      activeOrderStep = null;
+      basket.clear();
+      buyer.clear();
+
+      const successElement = successTemplateContent.firstElementChild;
+
+      if (!successElement) {
+        throw new Error("Шаблон успешного заказа пуст");
+      }
+
+      const element = successElement.cloneNode(true);
+
+      if (!(element instanceof HTMLElement)) {
+        throw new Error("Не удалось создать окно успешного заказа");
+      }
+
+      const success = new Success(element, events);
+      modal.open(success.renderSuccess(response.total));
+    },
+    (error: unknown) => {
+      const message =
+        typeof error === "string"
+          ? error
+          : error instanceof Error
+            ? error.message
+            : "Неизвестная ошибка";
+      const errors = getContactsErrors();
+
+      contactsForm?.setState(
+        errors.length === 0,
+        `Не удалось оформить заказ: ${message}`,
+      );
+      console.error("Не удалось оформить заказ:", error);
+    },
+  );
+});
+
+events.on("success:close", () => {
+  modal.close();
 });
 
 events.on("catalog:changed", () => {
