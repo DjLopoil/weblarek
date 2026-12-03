@@ -9,6 +9,8 @@ import { Page } from "./components/View/Page";
 import { Basket } from "./components/Models/Basket";
 import { Modal } from "./components/View/Modal";
 import { PreviewCard } from "./components/View/PreviewCard";
+import { BasketCard } from "./components/View/BasketCard";
+import { BasketView } from "./components/View/BasketView";
 
 const api = new Api(API_URL);
 const shopApi = new ShopApi(api);
@@ -16,6 +18,7 @@ const events = new EventEmitter();
 const products = new Products(events);
 const page = new Page(document.body, events);
 const basket = new Basket(events);
+page.setBasketCounter(basket.getCount());
 
 const modalElement = document.querySelector<HTMLElement>("#modal-container");
 const previewTemplate =
@@ -30,6 +33,52 @@ if (!previewTemplate) {
 }
 
 const modal = new Modal(modalElement, events);
+
+const basketTemplate = document.querySelector<HTMLTemplateElement>("#basket");
+const basketCardTemplate =
+  document.querySelector<HTMLTemplateElement>("#card-basket");
+
+if (!basketTemplate) {
+  throw new Error("Не найден шаблон корзины");
+}
+
+if (!basketCardTemplate) {
+  throw new Error("Не найден шаблон карточки корзины");
+}
+
+const basketTemplateContent = basketTemplate.content;
+const basketCardTemplateContent = basketCardTemplate.content;
+
+let basketIsOpen = false;
+
+function renderBasket(): HTMLElement {
+  const basketElement = basketTemplateContent.firstElementChild;
+  const cardElement = basketCardTemplateContent.firstElementChild;
+
+  if (!basketElement || !cardElement) {
+    throw new Error("Шаблон корзины или карточки корзины пуст");
+  }
+
+  const basketContainer = basketElement.cloneNode(true);
+
+  if (!(basketContainer instanceof HTMLElement)) {
+    throw new Error("Не удалось создать содержимое корзины");
+  }
+
+  const cards = basket.getItems().map((product, index) => {
+    const element = cardElement.cloneNode(true);
+
+    if (!(element instanceof HTMLElement)) {
+      throw new Error("Не удалось создать карточку корзины");
+    }
+
+    const card = new BasketCard(element, events);
+    return card.renderProduct(product, index + 1);
+  });
+
+  const view = new BasketView(basketContainer, events);
+  return view.renderBasket(cards, basket.getTotal());
+}
 
 const cardTemplate =
   document.querySelector<HTMLTemplateElement>("#card-catalog");
@@ -87,15 +136,31 @@ events.on<{ id: string }>("basket:item-add", ({ id }) => {
 
 events.on<{ id: string }>("basket:item-remove", ({ id }) => {
   basket.removeItem(id);
-  modal.close();
+
+  if (!basketIsOpen) {
+    modal.close();
+  }
 });
 
 events.on("modal:close", () => {
+  basketIsOpen = false;
   modal.close();
 });
 
+events.on("basket:open", () => {
+  basketIsOpen = true;
+  modal.open(renderBasket());
+});
+
+events.on("basket:changed", () => {
+  page.setBasketCounter(basket.getCount());
+
+  if (basketIsOpen) {
+    modal.open(renderBasket());
+  }
+});
+
 events.on("catalog:changed", () => {
-  
   const templateCard = cardTemplate.content.firstElementChild;
 
   if (!templateCard) {
