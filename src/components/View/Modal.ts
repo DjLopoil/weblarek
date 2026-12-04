@@ -6,20 +6,24 @@ export class Modal extends Component<HTMLElement> {
   protected readonly content: HTMLElement;
   protected readonly closeButton: HTMLButtonElement;
 
-  constructor(container: HTMLElement, protected readonly events: IEvents) {
+  constructor(
+    container: HTMLElement,
+    protected readonly events: IEvents,
+  ) {
     super(container);
 
     this.modal = container;
     this.content = container.querySelector<HTMLElement>(".modal__content")!;
-    this.closeButton = container.querySelector<HTMLButtonElement>(".modal__close")!;
+    this.closeButton =
+      container.querySelector<HTMLButtonElement>(".modal__close")!;
 
     this.closeButton.addEventListener("click", () => {
-      this.events.emit("modal:close");
+      this.close();
     });
 
     this.modal.addEventListener("click", (event) => {
       if (event.target === this.modal) {
-        this.events.emit("modal:close");
+        this.close();
       }
     });
   }
@@ -32,5 +36,6 @@ export class Modal extends Component<HTMLElement> {
   close(): void {
     this.modal.classList.remove("modal_active");
     this.content.replaceChildren();
+    this.events.emit("modal:close");
   }
 }

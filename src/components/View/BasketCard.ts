@@ -1,5 +1,4 @@
 import type { IProduct } from "../../types";
-import type { IEvents } from "../base/Events";
 import { Card } from "./Card";
 
 export class BasketCard extends Card {
@@ -8,7 +7,7 @@ export class BasketCard extends Card {
 
   constructor(
     container: HTMLElement,
-    private readonly events: IEvents,
+    private readonly onRemove: () => void,
   ) {
     super(container);
 
@@ -20,18 +19,11 @@ export class BasketCard extends Card {
     )!;
 
     this.deleteButton.addEventListener("click", () => {
-      const id = this.container.dataset.id;
-
-      if (id === undefined) {
-        throw new Error("Не задан id товара в корзине");
-      }
-
-      this.events.emit("basket:item-remove", { id });
+      this.onRemove();
     });
   }
 
   renderProduct(product: IProduct, index: number): HTMLElement {
-    this.container.dataset.id = product.id;
     this.indexElement.textContent = String(index);
     this.setCardData(product);
 

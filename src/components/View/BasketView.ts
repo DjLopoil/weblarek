@@ -17,6 +17,8 @@ export class BasketView extends Component<HTMLElement> {
     this.checkoutButton =
       container.querySelector<HTMLButtonElement>(".basket__button")!;
 
+    this.checkoutButton.disabled = true;
+
     this.checkoutButton.addEventListener("click", () => {
       this.events.emit("order:start");
     });
